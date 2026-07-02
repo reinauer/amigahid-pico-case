@@ -499,6 +499,9 @@ module assembled() {
 //        "parts"     -> shell + lid upright, side by side (clean STEP export)
 //        "assembled" -> lid mated onto shell
 //        "section"   -> assembled, sliced through a clip to inspect the wedge
+//        "boss_section" -> shell sliced through an insert boss
+//        "shell"     -> bottom shell only (single-part export, e.g. cable-exit variants)
+//        "lid"       -> top lid only (single-part export, e.g. oled/header variants)
 view = "print";
 
 if (view == "print") {
@@ -531,6 +534,16 @@ else if (view == "boss_section") {
         translate([bxpos, -200, -200])
             cube([400, 400, 400]);
     }
+}
+else if (view == "shell") {
+    bottom_shell();
+}
+else if (view == "lid") {
+    // No repositioning translate here: FreeCAD's importCSG silently drops a
+    // translate that wraps a lone top-level object (no sibling to force a
+    // real boolean union, unlike "parts"). The lip legitimately hangs to
+    // z < 0 -- harmless for STL/STEP, viewers/slicers re-centre on import.
+    top_lid();
 }
 
 // ── Helper functions ────────────────────────────────────────────────────────────

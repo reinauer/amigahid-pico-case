@@ -23,8 +23,18 @@ command line with `-D 'view="..."'` (no need to edit the file):
 | `view` | Purpose |
 | --- | --- |
 | `print` *(default)* | Both parts laid flat for printing — lid flipped lip-up. |
-| `parts` | Shell + lid upright, side by side. **Use this for STEP export.** |
+| `parts` | Shell + lid upright, side by side. **Use this for a combined STEP export.** |
 | `assembled` | Lid mated onto the shell. |
+| `section` | Assembled, sliced through a clip to inspect the snap wedge. |
+| `boss_section` | Shell sliced through an insert boss to inspect the blind bore. |
+| `shell` | Bottom shell only — one solid. Use this for single-part cable-exit variants. |
+| `lid` | Top lid only — one solid. Use this for single-part header/oled variants. |
+
+`shell`/`lid` intentionally export at their natural coordinates (the lid's lip
+legitimately hangs to `z < 0`) rather than being re-centred: FreeCAD's `importCSG`
+silently drops a `translate()` that wraps a lone top-level object (there's no sibling
+to force a real boolean union, unlike `parts`), so any attempt to shift a single-part
+view before export would silently not apply.
 
 ---
 
@@ -107,6 +117,25 @@ solid volume — they should match within rounding (~1 mm³):
 
 A large mismatch means a feature failed to import — re-check the
 `to_step.py` output for failed objects.
+
+---
+
+## CI: pre-built variant matrix
+
+[`.github/workflows/case-build.yml`](.github/workflows/case-build.yml) runs the
+recipe above headlessly and publishes STEP + STL + a preview PNG for every current
+combination of the configurable options, so you don't need OpenSCAD/FreeCAD
+installed just to grab a part:
+
+- **Bottom shell** (`oled` doesn't apply — it's lid-only): with and without the
+  back-wall cable-exit notch (`keyboard_cable_opening`).
+- **Top lid**: the 1x08-header opening style (`keyboard_cable_opening`) crossed with
+  the OLED window (`oled`) — 2 x 3 = 6 combinations.
+
+Each variant is uploaded as its own artifact (`amigahid-pico-case-<label>-<sha>`) and
+also merged into one bundle (`amigahid-pico-case-<sha>`) on the workflow run's
+Summary page. Trigger it manually from the Actions tab (`workflow_dispatch`) or by
+pushing a change to the SCAD file on `main`.
 
 ---
 

@@ -18,8 +18,88 @@ env:
   FREECAD_URL: https://github.com/FreeCAD/FreeCAD/releases/download/1.1.1/FreeCAD_1.1.1-Linux-x86_64-py311.AppImage
 
 jobs:
-  build:
+  # Warms the AppImage cache once so the 8 parallel matrix jobs below don't all
+  # race to download the same ~750 MB FreeCAD AppImage from a cold cache.
+  prepare-tools:
     runs-on: ubuntu-latest
+    steps:
+      - name: Cache OpenSCAD AppImage
+        uses: actions/cache@v6
+        with:
+          path: openscad-appimage
+          key: openscad-${{ env.OPENSCAD_VERSION }}-x86_64
+
+      - name: Download + extract OpenSCAD
+        run: |
+          mkdir -p openscad-appimage
+          if [ ! -f openscad-appimage/OpenSCAD.AppImage ]; then
+            curl -fL -o openscad-appimage/OpenSCAD.AppImage "$OPENSCAD_URL"
+          fi
+          chmod +x openscad-appimage/OpenSCAD.AppImage
+          if [ ! -d openscad-appimage/squashfs-root ]; then
+            (cd openscad-appimage && ./OpenSCAD.AppImage --appimage-extract >/dev/null)
+          fi
+
+      - name: Cache FreeCAD AppImage
+        uses: actions/cache@v6
+        with:
+          path: freecad-appimage
+          key: freecad-${{ env.FREECAD_VERSION }}-x86_64
+
+      - name: Download + extract FreeCAD
+        run: |
+          mkdir -p freecad-appimage
+          if [ ! -f freecad-appimage/FreeCAD.AppImage ]; then
+            curl -fL -o freecad-appimage/FreeCAD.AppImage "$FREECAD_URL"
+          fi
+          chmod +x freecad-appimage/FreeCAD.AppImage
+          if [ ! -d freecad-appimage/squashfs-root ]; then
+            (cd freecad-appimage && ./FreeCAD.AppImage --appimage-extract >/dev/null)
+          fi
+
+  build:
+    needs: prepare-tools
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Bottom shell: only the cable-exit notch varies (oled is lid-only).
+          - label: bottom-no-cable-exit
+            part: shell
+            keyboard_cable_opening: top
+            oled: oled_13
+          - label: bottom-cable-exit
+            part: shell
+            keyboard_cable_opening: side
+            oled: oled_13
+
+          # Top lid: 1x08-header opening style x oled window, 6 combinations.
+          - label: lid-8pin-oled-none
+            part: lid
+            keyboard_cable_opening: top
+            oled: none
+          - label: lid-8pin-oled-096
+            part: lid
+            keyboard_cable_opening: top
+            oled: oled_096
+          - label: lid-8pin-oled-13
+            part: lid
+            keyboard_cable_opening: top
+            oled: oled_13
+          - label: lid-cable-oled-none
+            part: lid
+            keyboard_cable_opening: side
+            oled: none
+          - label: lid-cable-oled-096
+            part: lid
+            keyboard_cable_opening: side
+            oled: oled_096
+          - label: lid-cable-oled-13
+            part: lid
+            keyboard_cable_opening: side
+            oled: oled_13
 
     steps:
       - name: Get the source
@@ -33,26 +113,16 @@ jobs:
             libxinerama1 libxcursor1 libxi6 libxkbcommon-x11-0 libxcb-cursor0 \
             libfontconfig1 libdbus-1-3
 
-      - name: Cache OpenSCAD AppImage
-        id: cache-openscad
-        uses: actions/cache@v6
+      - name: Restore OpenSCAD AppImage
+        uses: actions/cache/restore@v6
         with:
           path: openscad-appimage
           key: openscad-${{ env.OPENSCAD_VERSION }}-x86_64
-
-      - name: Download + extract OpenSCAD
-        run: |
-          mkdir -p openscad-appimage
-          if [ ! -f openscad-appimage/OpenSCAD.AppImage ]; then
-            curl -fL -o openscad-appimage/OpenSCAD.AppImage "$OPENSCAD_URL"
-          fi
-          chmod +x openscad-appimage/OpenSCAD.AppImage
-          cd openscad-appimage
-          rm -rf squashfs-root
-          ./OpenSCAD.AppImage --appimage-extract >/dev/null
+          fail-on-cache-miss: true
 
       - name: Locate OpenSCAD binary
         run: |
+          chmod +x openscad-appimage/OpenSCAD.AppImage
           bin="$(find "$PWD/openscad-appimage/squashfs-root" -maxdepth 3 -type f -iname openscad -perm -u+x | head -n1)"
           if [ -z "$bin" ]; then
             echo "::error::openscad binary not found in extracted AppImage"
@@ -62,26 +132,16 @@ jobs:
           echo "OPENSCAD=$bin" >> "$GITHUB_ENV"
           echo "OPENSCAD_LIBDIR=$PWD/openscad-appimage/squashfs-root/usr/lib" >> "$GITHUB_ENV"
 
-      - name: Cache FreeCAD AppImage
-        id: cache-freecad
-        uses: actions/cache@v6
+      - name: Restore FreeCAD AppImage
+        uses: actions/cache/restore@v6
         with:
           path: freecad-appimage
           key: freecad-${{ env.FREECAD_VERSION }}-x86_64
-
-      - name: Download + extract FreeCAD
-        run: |
-          mkdir -p freecad-appimage
-          if [ ! -f freecad-appimage/FreeCAD.AppImage ]; then
-            curl -fL -o freecad-appimage/FreeCAD.AppImage "$FREECAD_URL"
-          fi
-          chmod +x freecad-appimage/FreeCAD.AppImage
-          cd freecad-appimage
-          rm -rf squashfs-root
-          ./FreeCAD.AppImage --appimage-extract >/dev/null
+          fail-on-cache-miss: true
 
       - name: Locate FreeCADCmd binary
         run: |
+          chmod +x freecad-appimage/FreeCAD.AppImage
           bin="$(find "$PWD/freecad-appimage/squashfs-root" -maxdepth 3 -type f -iname FreeCADCmd -perm -u+x | head -n1)"
           if [ -z "$bin" ]; then
             echo "::error::FreeCADCmd binary not found in extracted AppImage"
@@ -91,31 +151,38 @@ jobs:
           echo "FREECADCMD=$bin" >> "$GITHUB_ENV"
           echo "FREECAD_LIBDIR=$PWD/freecad-appimage/squashfs-root/usr/lib" >> "$GITHUB_ENV"
 
-      - name: SCAD -> CSG (parts view, for STEP export)
+      - name: SCAD -> CSG (${{ matrix.label }})
         run: |
           mkdir -p tmp
           LD_LIBRARY_PATH="$OPENSCAD_LIBDIR:$LD_LIBRARY_PATH" \
-            xvfb-run -a "$OPENSCAD" -o tmp/check.csg -D 'view="parts"' amigahid-pico-case.scad
+            xvfb-run -a "$OPENSCAD" -o "tmp/${{ matrix.label }}.csg" \
+              -D 'view="${{ matrix.part }}"' \
+              -D 'keyboard_cable_opening="${{ matrix.keyboard_cable_opening }}"' \
+              -D 'oled="${{ matrix.oled }}"' \
+              amigahid-pico-case.scad
 
-      - name: SCAD -> STL (print view, slicer-ready)
+      - name: SCAD -> STL (${{ matrix.label }}, slicer-ready + volume cross-check)
         run: |
           LD_LIBRARY_PATH="$OPENSCAD_LIBDIR:$LD_LIBRARY_PATH" \
-            xvfb-run -a "$OPENSCAD" -o tmp/case-print.stl amigahid-pico-case.scad
+            xvfb-run -a "$OPENSCAD" -o "tmp/${{ matrix.label }}.stl" \
+              -D 'view="${{ matrix.part }}"' \
+              -D 'keyboard_cable_opening="${{ matrix.keyboard_cable_opening }}"' \
+              -D 'oled="${{ matrix.oled }}"' \
+              amigahid-pico-case.scad
 
-      - name: SCAD -> STL (parts view, for volume cross-check)
+      - name: SCAD -> preview PNG (${{ matrix.label }}, assembled view)
         run: |
           LD_LIBRARY_PATH="$OPENSCAD_LIBDIR:$LD_LIBRARY_PATH" \
-            xvfb-run -a "$OPENSCAD" -o tmp/check.stl -D 'view="parts"' amigahid-pico-case.scad
+            xvfb-run -a "$OPENSCAD" -o "tmp/${{ matrix.label }}.png" --imgsize=1200,900 \
+              -D 'view="assembled"' \
+              -D 'keyboard_cable_opening="${{ matrix.keyboard_cable_opening }}"' \
+              -D 'oled="${{ matrix.oled }}"' \
+              amigahid-pico-case.scad
 
-      - name: SCAD -> preview PNG (assembled view)
-        run: |
-          LD_LIBRARY_PATH="$OPENSCAD_LIBDIR:$LD_LIBRARY_PATH" \
-            xvfb-run -a "$OPENSCAD" -o tmp/preview.png --imgsize=1200,900 -D 'view="assembled"' amigahid-pico-case.scad
-
-      - name: CSG -> STEP (FreeCAD importCSG)
+      - name: CSG -> STEP (FreeCAD importCSG, ${{ matrix.label }})
         run: |
           LD_LIBRARY_PATH="$FREECAD_LIBDIR:$LD_LIBRARY_PATH" \
-            xvfb-run -a "$FREECADCMD" tools/to_step.py tmp/check.csg amigahid-pico-case.step \
+            xvfb-run -a "$FREECADCMD" tools/to_step.py "tmp/${{ matrix.label }}.csg" "tmp/${{ matrix.label }}.step" \
             | tee tmp/to_step.log
           grep -q "FAILED objects: none" tmp/to_step.log || {
             echo "::error::FreeCAD reported failed objects during CSG import"
@@ -125,28 +192,39 @@ jobs:
       - name: Verify STEP (solid count / validity)
         run: |
           LD_LIBRARY_PATH="$FREECAD_LIBDIR:$LD_LIBRARY_PATH" \
-            xvfb-run -a "$FREECADCMD" tools/verify_step.py amigahid-pico-case.step \
+            xvfb-run -a "$FREECADCMD" tools/verify_step.py "tmp/${{ matrix.label }}.step" \
             | tee tmp/verify_step.log
-          grep -q "^solids: 2$" tmp/verify_step.log || {
-            echo "::error::expected 2 solids (shell + lid) in exported STEP"
+          grep -q "^solids: 1$" tmp/verify_step.log || {
+            echo "::error::expected exactly 1 solid (single-part export) in exported STEP"
             exit 1
           }
 
       - name: Cross-check mesh volume vs STEP volume
         run: |
           LD_LIBRARY_PATH="$FREECAD_LIBDIR:$LD_LIBRARY_PATH" \
-            xvfb-run -a "$FREECADCMD" tools/mesh_vol.py tmp/check.stl \
+            xvfb-run -a "$FREECADCMD" tools/mesh_vol.py "tmp/${{ matrix.label }}.stl" \
             | tee tmp/mesh_vol.log
-          mesh_vol="$(grep -oE '[0-9.]+$' tmp/mesh_vol.log)"
+          mesh_vol="$(grep -oE 'MESH volume: [0-9.]+' tmp/mesh_vol.log | grep -oE '[0-9.]+$')"
           step_vol="$(grep -oE 'vol=[[:space:]]*[0-9.]+' tmp/verify_step.log | grep -oE '[0-9.]+' | awk '{s+=$1} END{print s}')"
-          echo "mesh volume: $mesh_vol mm^3 / STEP solids total: $step_vol mm^3"
+          echo "mesh volume: $mesh_vol mm^3 / STEP solid volume: $step_vol mm^3"
           awk -v a="$mesh_vol" -v b="$step_vol" 'BEGIN { d = a - b; if (d < 0) d = -d; if (d > 5.0) { print "::error::volume mismatch of " d " mm^3 exceeds tolerance"; exit 1 } }'
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: amigahid-pico-case-${{ github.sha }}
+          name: amigahid-pico-case-${{ matrix.label }}-${{ github.sha }}
           path: |
-            amigahid-pico-case.step
-            tmp/case-print.stl
-            tmp/preview.png
+            tmp/${{ matrix.label }}.step
+            tmp/${{ matrix.label }}.stl
+            tmp/${{ matrix.label }}.png
+
+  merge-artifacts:
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Combine all variant artifacts into one bundle
+        uses: actions/upload-artifact/merge@v7
+        with:
+          name: amigahid-pico-case-${{ github.sha }}
+          pattern: amigahid-pico-case-*-${{ github.sha }}
+          delete-merged: true
