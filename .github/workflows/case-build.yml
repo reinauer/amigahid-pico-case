@@ -1,0 +1,152 @@
+name: case build (OpenSCAD -> STL/CSG -> FreeCAD STEP)
+
+on:
+  push:
+    branches:
+      - 'main'
+    paths:
+      - 'amigahid-pico-case.scad'
+      - 'tools/**'
+      - '.github/workflows/case-build.yml'
+  workflow_dispatch:
+
+# Keep these in lockstep with the "Toolchain" versions pinned in CLAUDE.md.
+env:
+  OPENSCAD_VERSION: 2026.06.21
+  FREECAD_VERSION: 1.1.1
+  OPENSCAD_URL: https://files.openscad.org/snapshots/OpenSCAD-2026.06.21-x86_64.AppImage
+  FREECAD_URL: https://github.com/FreeCAD/FreeCAD/releases/download/1.1.1/FreeCAD_1.1.1-Linux-x86_64-py311.AppImage
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Get the source
+        uses: actions/checkout@v6
+
+      - name: Headless X / Qt / OpenGL dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb libgl1 libegl1 libglu1-mesa libxrender1 libxrandr2 \
+            libxinerama1 libxcursor1 libxi6 libxkbcommon-x11-0 libxcb-cursor0 \
+            libfontconfig1 libdbus-1-3
+
+      - name: Cache OpenSCAD AppImage
+        id: cache-openscad
+        uses: actions/cache@v6
+        with:
+          path: openscad-appimage
+          key: openscad-${{ env.OPENSCAD_VERSION }}-x86_64
+
+      - name: Download + extract OpenSCAD
+        run: |
+          mkdir -p openscad-appimage
+          if [ ! -f openscad-appimage/OpenSCAD.AppImage ]; then
+            curl -fL -o openscad-appimage/OpenSCAD.AppImage "$OPENSCAD_URL"
+          fi
+          chmod +x openscad-appimage/OpenSCAD.AppImage
+          cd openscad-appimage
+          rm -rf squashfs-root
+          ./OpenSCAD.AppImage --appimage-extract >/dev/null
+
+      - name: Locate OpenSCAD binary
+        run: |
+          bin="$(find "$PWD/openscad-appimage/squashfs-root" -maxdepth 3 -type f -iname openscad -perm -u+x | head -n1)"
+          if [ -z "$bin" ]; then
+            echo "::error::openscad binary not found in extracted AppImage"
+            find "$PWD/openscad-appimage/squashfs-root" -maxdepth 3
+            exit 1
+          fi
+          echo "OPENSCAD=$bin" >> "$GITHUB_ENV"
+          echo "OPENSCAD_LIBDIR=$PWD/openscad-appimage/squashfs-root/usr/lib" >> "$GITHUB_ENV"
+
+      - name: Cache FreeCAD AppImage
+        id: cache-freecad
+        uses: actions/cache@v6
+        with:
+          path: freecad-appimage
+          key: freecad-${{ env.FREECAD_VERSION }}-x86_64
+
+      - name: Download + extract FreeCAD
+        run: |
+          mkdir -p freecad-appimage
+          if [ ! -f freecad-appimage/FreeCAD.AppImage ]; then
+            curl -fL -o freecad-appimage/FreeCAD.AppImage "$FREECAD_URL"
+          fi
+          chmod +x freecad-appimage/FreeCAD.AppImage
+          cd freecad-appimage
+          rm -rf squashfs-root
+          ./FreeCAD.AppImage --appimage-extract >/dev/null
+
+      - name: Locate FreeCADCmd binary
+        run: |
+          bin="$(find "$PWD/freecad-appimage/squashfs-root" -maxdepth 3 -type f -iname FreeCADCmd -perm -u+x | head -n1)"
+          if [ -z "$bin" ]; then
+            echo "::error::FreeCADCmd binary not found in extracted AppImage"
+            find "$PWD/freecad-appimage/squashfs-root" -maxdepth 3
+            exit 1
+          fi
+          echo "FREECADCMD=$bin" >> "$GITHUB_ENV"
+          echo "FREECAD_LIBDIR=$PWD/freecad-appimage/squashfs-root/usr/lib" >> "$GITHUB_ENV"
+
+      - name: SCAD -> CSG (parts view, for STEP export)
+        run: |
+          mkdir -p tmp
+          LD_LIBRARY_PATH="$OPENSCAD_LIBDIR:$LD_LIBRARY_PATH" \
+            xvfb-run -a "$OPENSCAD" -o tmp/check.csg -D 'view="parts"' amigahid-pico-case.scad
+
+      - name: SCAD -> STL (print view, slicer-ready)
+        run: |
+          LD_LIBRARY_PATH="$OPENSCAD_LIBDIR:$LD_LIBRARY_PATH" \
+            xvfb-run -a "$OPENSCAD" -o tmp/case-print.stl amigahid-pico-case.scad
+
+      - name: SCAD -> STL (parts view, for volume cross-check)
+        run: |
+          LD_LIBRARY_PATH="$OPENSCAD_LIBDIR:$LD_LIBRARY_PATH" \
+            xvfb-run -a "$OPENSCAD" -o tmp/check.stl -D 'view="parts"' amigahid-pico-case.scad
+
+      - name: SCAD -> preview PNG (assembled view)
+        run: |
+          LD_LIBRARY_PATH="$OPENSCAD_LIBDIR:$LD_LIBRARY_PATH" \
+            xvfb-run -a "$OPENSCAD" -o tmp/preview.png --imgsize=1200,900 -D 'view="assembled"' amigahid-pico-case.scad
+
+      - name: CSG -> STEP (FreeCAD importCSG)
+        run: |
+          LD_LIBRARY_PATH="$FREECAD_LIBDIR:$LD_LIBRARY_PATH" \
+            xvfb-run -a "$FREECADCMD" tools/to_step.py tmp/check.csg amigahid-pico-case.step \
+            | tee tmp/to_step.log
+          grep -q "FAILED objects: none" tmp/to_step.log || {
+            echo "::error::FreeCAD reported failed objects during CSG import"
+            exit 1
+          }
+
+      - name: Verify STEP (solid count / validity)
+        run: |
+          LD_LIBRARY_PATH="$FREECAD_LIBDIR:$LD_LIBRARY_PATH" \
+            xvfb-run -a "$FREECADCMD" tools/verify_step.py amigahid-pico-case.step \
+            | tee tmp/verify_step.log
+          grep -q "^solids: 2$" tmp/verify_step.log || {
+            echo "::error::expected 2 solids (shell + lid) in exported STEP"
+            exit 1
+          }
+
+      - name: Cross-check mesh volume vs STEP volume
+        run: |
+          LD_LIBRARY_PATH="$FREECAD_LIBDIR:$LD_LIBRARY_PATH" \
+            xvfb-run -a "$FREECADCMD" tools/mesh_vol.py tmp/check.stl \
+            | tee tmp/mesh_vol.log
+          mesh_vol="$(grep -oE '[0-9.]+$' tmp/mesh_vol.log)"
+          step_vol="$(grep -oE 'vol=[[:space:]]*[0-9.]+' tmp/verify_step.log | grep -oE '[0-9.]+' | awk '{s+=$1} END{print s}')"
+          echo "mesh volume: $mesh_vol mm^3 / STEP solids total: $step_vol mm^3"
+          awk -v a="$mesh_vol" -v b="$step_vol" 'BEGIN { d = a - b; if (d < 0) d = -d; if (d > 5.0) { print "::error::volume mismatch of " d " mm^3 exceeds tolerance"; exit 1 } }'
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: amigahid-pico-case-${{ github.sha }}
+          path: |
+            amigahid-pico-case.step
+            tmp/case-print.stl
+            tmp/preview.png
