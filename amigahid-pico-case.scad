@@ -504,3 +504,8 @@ else if (view == "boss_section") {
             cube([400, 400, 400]);
     }
 }
+
+// ── Helper functions ────────────────────────────────────────────────────────────
+function map_get(map, key) = 
+    let(idx = search([key], map)[0])
+    idx != undef ? map[idx][1] : undef;
