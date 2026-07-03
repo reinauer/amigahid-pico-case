@@ -88,6 +88,10 @@ jobs:
             part: lid
             keyboard_cable_opening: top
             oled: oled_13
+          - label: lid-8pin-oled-13-iic
+            part: lid
+            keyboard_cable_opening: top
+            oled: oled_13oled_13_iic
           - label: lid-cable-oled-none
             part: lid
             keyboard_cable_opening: side
@@ -100,6 +104,10 @@ jobs:
             part: lid
             keyboard_cable_opening: side
             oled: oled_13
+          - label: lid-cable-oled-13-iic
+            part: lid
+            keyboard_cable_opening: side
+            oled: oled_13oled_13_iic
 
     steps:
       - name: Get the source
@@ -215,8 +223,8 @@ jobs:
           name: amigahid-pico-case-${{ matrix.label }}-${{ github.sha }}
           path: |
             tmp/${{ matrix.label }}.step
-            tmp/${{ matrix.label }}.stl
-            tmp/${{ matrix.label }}.png
+#            tmp/${{ matrix.label }}.stl
+#            tmp/${{ matrix.label }}.png
 
   merge-artifacts:
     runs-on: ubuntu-latest

@@ -100,9 +100,10 @@ outer_depth   = cavity_depth + 2 * wall_thickness;
 shell_height  = floor_thickness + pcb_clear_below + pcb_thickness + pcb_clear_above;
 
 // ── OLED display mount ───────────────────────────────────────────────────────
-// oled = "none"      -> no oled cutout
-//      = "oled_096"  -> original OLEDHoleMount display
-//      = "oled_13"   -> LCDWiki MC096-015; active area 21.74 x 10.86 mm
+// oled = "none"        -> no oled cutout
+//      = "oled_096"    -> original OLEDHoleMount display
+//      = "oled_13"     -> LCDWiki MC096-015; active area 21.74 x 10.86 mm
+//      = "oled_13_iic" -> 1.30 IIC V2.2
 oled = "oled_13";
 
 oled_display_096 = [
@@ -124,9 +125,19 @@ oled_display_13 = [
     ["standoff_radius", 1.75],
 ];
 
+oled_display_13_IICV22 = [
+    ["width", 31.42],
+    ["height", 16.7],
+    ["y_offset", 6.35],
+    ["mount_hole_x", 30.4],
+    ["mount_hole_y", 33.5],
+    ["standoff_radius", 1.75],
+];
+
 oled_display_size =  
     oled == "oled_13" ? oled_display_13 :
     oled == "oled_096" ? oled_display_096 :
+    oled == "oled_13_iic" ? oled_display_13_IICV22 :
     undef;
 
 // Mounting pattern centre, case-relative. The display is shifted forward from
