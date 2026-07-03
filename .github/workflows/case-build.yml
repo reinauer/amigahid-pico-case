@@ -91,7 +91,7 @@ jobs:
           - label: lid-8pin-oled-13-iic
             part: lid
             keyboard_cable_opening: top
-            oled: oled_13oled_13_iic
+            oled: oled_13_iic
           - label: lid-cable-oled-none
             part: lid
             keyboard_cable_opening: side
@@ -107,7 +107,7 @@ jobs:
           - label: lid-cable-oled-13-iic
             part: lid
             keyboard_cable_opening: side
-            oled: oled_13oled_13_iic
+            oled: oled_13_iic
 
     steps:
       - name: Get the source
