@@ -101,11 +101,13 @@ shell_height  = floor_thickness + pcb_clear_below + pcb_thickness + pcb_clear_ab
 
 // ── OLED display mount ───────────────────────────────────────────────────────
 // oled = "none"        -> no oled cutout
-//      = "oled_096"    -> original OLEDHoleMount display
-//      = "oled_13"     -> LCDWiki MC096-015; active area 21.74 x 10.86 mm
+//      = "oled_096"    -> 0.96" 128x64 module; active area 21.74 x 10.86 mm
+//      = "oled_13"     -> 1.3"  128x64 module; active area 29.42 x 14.70 mm
 //      = "oled_13_iic" -> 1.30 IIC V2.2
 oled = "oled_13";
 
+// 0.96" module: 27.30 x 27.80 mm PCB, mounts on a 23.5 x 24.0 mm hole
+// rectangle. Active area 21.74 x 10.86 mm, offset toward the header side.
 oled_display_096 = [
     ["width", 21.74],
     ["height", 10.86],
@@ -115,12 +117,14 @@ oled_display_096 = [
     ["standoff_radius", 1.75],
 ];
 
-
+// 1.3" module: 35.5 x 33.7 mm PCB, 2.54 mm 4-pin header, mounts on a
+// 30.3 x 28.0 mm hole rectangle. Active area 29.42 x 14.70 mm (128x64),
+// offset toward the header side (same orientation as the 0.96" part).
 oled_display_13 = [
-    ["width", 35.0],
-    ["height", 20.0],
-    ["y_offset", 2.0],
-    ["mount_hole_x", 25.5],
+    ["width", 29.42],
+    ["height", 14.70],
+    ["y_offset", -2.5],
+    ["mount_hole_x", 30.3],
     ["mount_hole_y", 28.0],
     ["standoff_radius", 1.75],
 ];
